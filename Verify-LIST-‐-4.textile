@@ -1,0 +1,205 @@
+J2_LIST AS (
+            SELECT DISTINCT SHIP_ID
+               ,TO_CHAR(SHIP_DATE, 'YYYY-MM-DD') SHIP_DATE
+              <if test="unit == 'LOT_NO'">
+               ,MATERIAL_UNIT_ID
+               ,LOT_NO
+               ,CYLINDER_NO
+               ,REMARK3
+              </if>
+               ,SPEC_ID
+               ,M_TYPE
+               ,VENDOR
+               ,MATERIAL
+               ,GRADE
+               ,TYPE
+               ,BASE_NO
+               ,TOTAL_QTY
+               ,LOT_COUNT 
+               ,SCOMMENT
+               ,VENDOR_COMMENT
+               ,BL_NO
+               ,PO_NO
+               ,INVOICE_NO
+               ,CAL_BL_NO
+               ,TO_CHAR(INFILE_DATE, 'YYYY-MM-DD') INFILE_DATE
+               ,STATUS
+               ,NVL2(MIN_MANU_DATE, TRUNC (SYSDATE) - TRUNC(MIN_MANU_DATE), 999999) REMAIN_LT
+               ,MAX(OOS) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) OOS
+               ,MAX(OOC) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) OOC
+               ,MAX(OOW) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) OOW
+               ,MIN(DR) OVER (PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) DR
+               ,MAX(DD) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) F_CYL
+               ,MAX(DD_MADE_DATE_OVER) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) F_CYL_MADE_DATE_OVER
+               ,MAX(DD_TREATMENT_DATE_OVER) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) F_CYL_TREATMENT_DATE_OVER
+               ,MAX(BLANK) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) BLANK
+               ,MAX(UP) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) UP
+               ,MAX(DOWN) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) DOWN
+               ,MAX(RULE2_CNT) OVER (PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) RULE2_CNT 
+               ,MAX(RULE3_CNT) OVER (PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) RULE3_CNT
+               ,MAX(RULE4_CNT) OVER (PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) RULE4_CNT
+               ,MAX(PRODCT_OCAP_YN) OVER (PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) PRODCT_OCAP_YN  
+            FROM (
+                SELECT 
+                    SHIP_ID
+                   ,SHIP_DATE
+                   <if test="unit == 'LOT_NO'">
+                   ,MATERIAL_UNIT_ID
+                   </if>
+                   ,LOT_NO
+                   ,CYLINDER_NO
+                   ,REMARK3
+                   ,SPEC_ID
+                   ,M_TYPE
+                   ,VENDOR
+                   ,MATERIAL
+                   ,GRADE
+                   ,TYPE
+                   ,BASE_NO
+                   ,PARAMETER
+                   ,TOTAL_QTY
+                   ,LOT_COUNT 
+                   ,SCOMMENT
+                   ,VENDOR_COMMENT
+                   ,BL_NO
+                   ,PO_NO
+                   ,INVOICE_NO
+                   ,CAL_BL_NO
+                   ,INFILE_DATE
+                   ,STATUS
+                   ,MIN_MANU_DATE
+                   ,OOS
+                   ,OOC
+                   ,OOW
+                   ,DR
+                   ,DD
+                   ,DD_MADE_DATE_OVER
+                   ,DD_TREATMENT_DATE_OVER
+                   ,BLANK
+                   ,UP
+                   ,DOWN
+                   ,RULE2_CNT 
+                   ,RULE3_CNT
+                   ,RULE4_CNT
+                   ,PRODCT_OCAP_YN
+                FROM J1_LIST A
+                
+                UNION ALL
+                
+                (
+                    SELECT DISTINCT
+                        A.SHIP_ID
+                       ,A.SHIP_DATE
+                       <if test="unit == 'LOT_NO'">
+                       ,A.MATERIAL_UNIT_ID
+                       </if>
+                       ,A.LOT_NO
+                       ,A.CYLINDER_NO
+                       ,A.REMARK3
+                       ,A.SPEC_ID
+                       ,A.M_TYPE
+                       ,A.VENDOR
+                       ,A.MATERIAL
+                       ,A.GRADE
+                       ,A.TYPE
+                       ,A.BASE_NO
+                       ,B.PARAMETER
+                       ,A.TOTAL_QTY
+                       ,A.LOT_COUNT 
+                       ,A.SCOMMENT
+                       ,A.VENDOR_COMMENT
+                       ,A.BL_NO
+                       ,A.PO_NO
+                       ,A.INVOICE_NO
+                       ,A.CAL_BL_NO
+                       ,A.INFILE_DATE
+                       ,A.STATUS
+                       ,A.MIN_MANU_DATE
+                       ,0 OOS
+                       ,0 OOC
+                       ,0 OOW
+                       ,'N' DR
+                       ,'N' DD
+                       ,'N' DD_MADE_DATE_OVER
+                       ,'N' DD_TREATMENT_DATE_OVER
+                       ,'Y' BLANK
+                       ,'' UP
+                       ,'' DOWN
+                       ,0 RULE2_CNT 
+                       ,0 RULE3_CNT
+                       ,0 RULE4_CNT
+                       ,'' PRODCT_OCAP_YN
+                    FROM J1_LIST A
+                       , MAT_SPEC_DETAIL B
+                   WHERE A.SPEC_ID = B.SPEC_ID
+                     AND B.BLANK_PARAM_OCAP_YN IN ('F','Y')  
+                     <if test="@SDPComparator@isNotEmpty(arrParaCOA)">
+                     AND B.PARA_COA IN
+                            <foreach item="item" index="index" collection="arrParaCOA" open="(" separator="," close=")">
+                              #{item}
+                            </foreach>
+                    </if>
+                    <!-- HQ BLANK_PARAM_OCAP_YN Y만 체크 SAS F,Y체크   -->
+                     <choose>
+                     <when test="@SDPComparator@isNotEmpty(systemLocale) and systemLocale.equals('SAS')">
+                      AND B.PARA_COA = '0' 
+                     </when>
+                     <otherwise>
+                    <if test="@SDPComparator@isNotEmpty(mode) and mode=='BATCH'">      
+                      AND B.PARA_COA = '0' 
+                      AND B.BLANK_PARAM_OCAP_YN = 'Y'
+                    </if>
+                    <if test="@SDPComparator@isNotEmpty(mode) and mode=='GAS_CYLINDER'">      
+                      AND B.PARA_COA = '0' 
+                      AND B.BLANK_PARAM_OCAP_YN = 'Y'
+                    </if>  
+                    </otherwise>
+                    </choose>                             
+                    MINUS
+                    
+                    SELECT A.SHIP_ID
+                       ,A.SHIP_DATE
+                       <if test="unit == 'LOT_NO'">
+                       ,A.MATERIAL_UNIT_ID
+                       </if>
+                       ,A.LOT_NO
+                       ,A.CYLINDER_NO
+                       ,A.REMARK3
+                       ,A.SPEC_ID
+                       ,A.M_TYPE
+                       ,A.VENDOR
+                       ,A.MATERIAL
+                       ,A.GRADE
+                       ,A.TYPE
+                       ,A.BASE_NO
+                       ,A.PARAMETER
+                       ,A.TOTAL_QTY
+                       ,A.LOT_COUNT 
+                       ,A.SCOMMENT
+                       ,A.VENDOR_COMMENT
+                       ,A.BL_NO
+                       ,A.PO_NO
+                       ,A.INVOICE_NO
+                       ,A.CAL_BL_NO
+                       ,A.INFILE_DATE
+                       ,A.STATUS
+                       ,A.MIN_MANU_DATE
+                       ,0 OOS
+                       ,0 OOC
+                       ,0 OOW
+                       ,'N' DR
+                       ,'N' DD
+                       ,'N' DD_MADE_DATE_OVER
+                       ,'N' DD_TREATMENT_DATE_OVER
+                       ,'Y' BLANK
+                       ,'' UP
+                       ,'' DOWN
+                       ,0 RULE2_CNT 
+                       ,0 RULE3_CNT
+                       ,0 RULE4_CNT
+                       ,'' PRODCT_OCAP_YN               
+                    FROM J1_LIST A
+                )
+            ) T
+        )
+		
