@@ -1,0 +1,151 @@
+<if test="mType=='WAFER' or mType=='WAFER_300' or mType=='CARRIER_WAFER'">        
+		, 
+		J3_LIST AS (
+            SELECT DISTINCT
+                SHIP_ID
+               ,MIN(SHIP_DATE) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) SHIP_DATE
+               ,SPEC_ID
+               ,M_TYPE
+               ,VENDOR
+               ,MATERIAL
+               ,GRADE
+               ,TYPE
+               ,BASE_NO
+               ,SUM(TOTAL_QTY) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) TOTAL_QTY
+               ,SUM(LOT_COUNT) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) LOT_COUNT
+               ,MAX(SCOMMENT) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) SCOMMENT
+               ,VENDOR_COMMENT
+               ,BL_NO
+               ,MAX(PO_NO) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) PO_NO
+               ,INVOICE_NO
+               ,MIN(INFILE_DATE) OVER(PARTITION BY SHIP_ID, BASE_NO, CAL_BL_NO) INFILE_DATE
+               ,STATUS
+               ,REMAIN_LT
+               ,OOS
+               ,OOC
+               ,OOW
+               ,DR
+               ,F_CYL
+               ,F_CYL_MADE_DATE_OVER
+               ,F_CYL_TREATMENT_DATE_OVER
+               ,BLANK
+               ,UP
+               ,DOWN
+               ,RULE2_CNT
+               ,RULE3_CNT
+               ,RULE4_CNT
+               ,PRODCT_OCAP_YN
+            FROM J2_LIST A
+        )
+        </if>
+        SELECT A.*
+              , DECODE(OOS, 0,'N', 'Y') F_OOS
+              , DECODE(OOC, 0,'N', 'Y') F_OOC
+              , DECODE(OOW, 0,'N', 'Y') F_OOW
+              , CASE WHEN DR = '0' THEN DECODE(#{language}, 'ko_KR', '미등록', 'Unregistered')
+                     WHEN DR = 'N' THEN DECODE(#{language}, 'ko_KR', '정상'  , 'Normalcy')
+                     ELSE DR
+                END F_DR
+              , CASE WHEN REMAIN_LT != 999999 AND NVL(LT.LIFETIME,0) != 0 THEN
+                     TO_CHAR(LT.LIFETIME - REMAIN_LT)
+                  ELSE ''
+                END AS REMAIN_LIFETIME
+                <!-- SAS 웨이퍼의 경우 유통기간이 표시 안되도록 함 -->
+                 <choose>
+                   <when test="@SDPComparator@isNotEmpty(systemLocale) and systemLocale.equals('SAS')">
+                         <if test="mType!='WAFER_300' and mType!='WAFER'  and mType!='CARRIER_WAFER'">
+                  , TO_CHAR(
+                     CASE WHEN REMAIN_LT != 0 AND NVL(LT.LIFETIME,0) != 0 THEN 
+                               ROUND(REMAIN_LT/LT.LIFETIME * 100, 2)
+                     ELSE 999
+                     END
+                   ) || '%' AS LAPSED_LIFETIME_PER
+                 <![CDATA[
+                 , CASE WHEN REMAIN_LT != 0 AND NVL(LT.LIFETIME,0) != 0 AND ROUND(REMAIN_LT/LT.LIFETIME * 100, 2) < 50 THEN 'N'
+                     ELSE 'Y'
+                   END LAPSED_YN
+                 ]]>
+                  </if>
+                  <if test="mType =='WAFER_300' or mType=='WAFER' or mType=='CARRIER_WAFER'">
+                     , 'N/A' AS LAPSED_LIFETIME_PER
+                     , 'N' AS LAPSED_YN
+                   </if>
+                </when>
+               <otherwise>
+              , TO_CHAR(
+                  CASE WHEN REMAIN_LT != 0 AND NVL(LT.LIFETIME,0) != 0 THEN 
+                            ROUND(REMAIN_LT/LT.LIFETIME * 100, 2)
+                       ELSE 999
+                  END
+                ) || '%' AS LAPSED_LIFETIME_PER
+              <![CDATA[
+              , CASE WHEN REMAIN_LT != 0 AND NVL(LT.LIFETIME,0) != 0 AND ROUND(REMAIN_LT/LT.LIFETIME * 100, 2) < 50 THEN 'N'
+                     ELSE 'Y'
+                END LAPSED_YN
+              ]]>
+              </otherwise>      
+              </choose>
+              , GREATEST(UP, DOWN) MAXMINVALUE
+              , CASE WHEN STATUS IN ('IQC') THEN STATUS
+                     WHEN OOS != 0 THEN 'Reject'
+                     WHEN OOC != 0 THEN 'W/I'
+                     WHEN OOW != 0 THEN 'W/I'
+                     WHEN A.BLANK = 'Y' THEN 'Blank Para'
+                     <if test="@SDPComparator@isNotEmpty(systemLocale) and systemLocale.equals('SAS')">
+                       <choose>
+                         <when test="mType!='WAFER_300'  or mType=='CARRIER_WAFER'">
+                           /* 20210609-V46341-s.burdoin: Remove MaxMin judgements for all material */
+                           /*  WHEN GREATEST(UP, DOWN) = 'Y' THEN 'W/I'           */
+                            WHEN (CASE WHEN REMAIN_LT != 0 AND NVL(LT.LIFETIME,0) != 0 THEN 
+                              ROUND(REMAIN_LT/LT.LIFETIME * 100, 2)
+                             ELSE 999
+                            END) >= 50 THEN 'W/I'
+                         </when>
+                        </choose> 
+                         /* 20210609-V46341-s.burdoin: Prevent Wafer Auto Judge approval for partial CoA uploads */
+	                     <if test="mType =='WAFER_300' or mType=='WAFER' or mType=='CARRIER_WAFER'">
+	                       WHEN  TOTAL_QTY != LOT_COUNT THEN 'W/I'
+	                     </if>            
+                     </if>
+                     <!--If data comes in from fine Small change OCAP OMS, please remove the if statement  -->                    
+                    <if test="@SDPComparator@isNotEmpty(systemLocale) and !systemLocale.equals('SAS')">
+                     WHEN PRODCT_OCAP_YN = 'N' AND DR IN ('0','A','B','H') THEN 'DR_Check'
+                    </if>
+                    <!-- End -->
+                     WHEN F_CYL = 'Y' THEN 'CYL_Check'
+                     <if test="@SDPComparator@isNotEmpty(systemLocale) and systemLocale.equals('SAS')">
+                     WHEN F_CYL_MADE_DATE_OVER = 'Y' THEN 'CYL_Check'
+                     WHEN F_CYL_TREATMENT_DATE_OVER = 'Y' THEN 'CYL_Check'
+                     </if>
+                     ELSE 'Approved'
+                END RESULT
+              , SUBSTR((CASE WHEN RULE2_CNT >= 8 THEN ',2' END) || (CASE WHEN RULE3_CNT >= 2 THEN ',3' END) || (CASE WHEN RULE4_CNT >= 4 THEN ',4' END), 2) AS OOC_OTHERS 
+              , SUBSTR( (CASE WHEN F_CYL = 'Y' THEN ',Not Exists' END)
+                        || (CASE WHEN F_CYL_MADE_DATE_OVER = 'Y' THEN ',Made date violated' END) 
+                        || (CASE WHEN F_CYL_TREATMENT_DATE_OVER = 'Y' THEN ',Treatment date violated' END)
+                        , 2) AS CYL_Check_DESC
+              , A.BLANK BLANKPARAMETER
+          FROM MAT_INSP_INFO LT
+             <choose>
+             <when test="mType=='WAFER' or mType=='WAFER_300'or mType=='CARRIER_WAFER'">
+              ,J3_LIST A
+             </when>
+             <otherwise>
+              ,J2_LIST A
+             </otherwise>
+             </choose>
+          WHERE A.M_TYPE = LT.M_TYPE(+)
+            AND A.VENDOR = LT.VENDOR(+)
+            AND A.MATERIAL = LT.MATERIAL(+)
+            AND A.GRADE = LT.GRADE(+)
+            AND A.TYPE = LT.TYPE(+)
+            <if test="@SDPComparator@isNotEmpty(autoChangeLotNo)">
+                AND A.LOT_NO = #{autoChangeLotNo}
+            </if>
+            <if test="@SDPComparator@isNotEmpty(autoChangeBlNo)">
+               AND A.BL_NO = #{autoChangeBlNo}
+            </if>
+          ORDER BY INFILE_DATE, SHIP_DATE, BASE_NO, SHIP_ID<if test="unit == 'LOT_NO'">,MATERIAL_UNIT_ID</if>
+    </select>
+    
+    <!-- ################################################################################################-->
